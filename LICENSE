@@ -1,11 +1,6 @@
 MIT License
 
-Copyright (c) 2026 Nguyễn Nhật Phát (staticine)
-
-staticine is a movie-focused, proxy-centric adaptation derived from the
-architecture and documentation of nghyane/staticat
-(https://github.com/nghyane/staticat). Credit for the original static-first /
-CDN-as-database design goes to its author.
+Copyright (c) 2026 Nguyễn Nhật Phát
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

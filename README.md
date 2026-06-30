@@ -1,5 +1,11 @@
 # staticine
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Runtime: Bun](https://img.shields.io/badge/runtime-Bun-000?logo=bun)](https://bun.sh)
+[![Edge: Cloudflare](https://img.shields.io/badge/edge-Cloudflare-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com)
+![Server: none](https://img.shields.io/badge/server-none-success)
+![Cost: ~%240-static](https://img.shields.io/badge/cost-~%240%2Fstatic-success)
+
 > **Static-first movie catalog** (chuyên phim) — kiến trúc *CDN-as-database* với lớp **proxy video** (Range/CORS/HLS) ở edge.
 > Đọc 100% file tĩnh trên CDN (**không server**); ghi bằng job ephemeral (**không server**); byte phim nặng đi qua **proxy edge** khi host cần CORS/Range.
 
