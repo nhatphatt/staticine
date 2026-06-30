@@ -1,0 +1,189 @@
+# staticine data contract — NGUỒN CHÂN LÝ (machine-readable)
+# contract/contract.ts là mirror của file này. Lệch → file này thắng.
+# Chuyên phim: BỎ comic, chỉ video (mp4/hls) + phụ đề + lớp proxy.
+version: v1
+base: /v1
+
+invariants:
+  - "Write ⟂ Read: gặp nhau chỉ qua file tĩnh R2 (crawler sập -> site đọc vẫn sống)"
+  - "Data ⟂ Blob: R2 giữ data + token; video/sub/ảnh nặng ở host khác"
+  - "Mutable ⟂ Immutable: chỉ pointer tươi (SWR); payload v{rev} immutable"
+  - "Direct ⟂ Proxied: r2/b2 phát thẳng; gd/src đi qua proxy edge (CORS/Range)"
+
+# ── Token trỏ blob (video/sub/ảnh) — đổi host không đụng data ────────────────
+blob_tokens:
+  scheme: "<host>:<ref>"
+  hosts:
+    gd:  { name: Google Drive, ref: fileId,    needs_proxy: true,  note: "CORS-less + confirm-token + quota — chỉ MVP; proxy + cache cứng CF" }
+    r2:  { name: R2 bucket,    ref: object key, needs_proxy: false, note: "custom domain, Range + CORS chuẩn, egress $0 — ổn nhất cho video" }
+    b2:  { name: Backblaze B2, ref: object key, needs_proxy: false, note: "rẻ, custom domain (Bandwidth Alliance với CF = egress $0)" }
+    src: { name: URL tuyệt đối, ref: full url,  needs_proxy: true,  note: "hotlink nguồn ngoài; CORS/Range không đảm bảo -> proxy" }
+
+# ── Đơn vị dữ liệu ───────────────────────────────────────────────────────────
+model:
+  work:  "tác phẩm (title) — kind=movie (phim lẻ) | series (phim bộ)"
+  part:  "tập phim (episode). phim lẻ thường 1 part; series N part"
+  rule:  "title có 1..N parts; part trỏ blob video qua token (+ phụ đề rời)"
+
+# ── Entities ─────────────────────────────────────────────────────────────────
+entities:
+
+  TitleHead:
+    path: /v1/title/{id}/head.json
+    mutability: pointer            # SWR — file mutable duy nhất của title
+    fields:
+      id:       string
+      rev:      int                # tăng mỗi lần có tập mới / bản dựng mới
+      latestAt: epoch_s
+      chunks:   string[]           # vd ["c0","c1.v3"] — chunk mới nhất versioned
+    example: { id: inception, rev: 1, latestAt: 1782750000, chunks: [c0] }
+
+  TitleMeta:
+    path: /v1/title/{id}/meta.v{rev}.json
+    mutability: immutable
+    fields:
+      id:            string
+      kind:          "movie | series"
+      title:         string
+      originalTitle: "string | null"
+      alt:           string[]
+      cover:         blob_token        # poster dọc
+      backdrop:      "blob_token | null"
+      year:          "int | null"
+      runtime:       "int(phút) | null"
+      status:        "upcoming | ongoing | completed | canceled"
+      genres:        string[]
+      country:       "string | null"   # ISO mã quốc gia
+      lang:          string            # ngôn ngữ thoại gốc
+      director:      "string | null"
+      cast:          string[]
+      rating:        "{ tmdb?: float, imdb?: float } | null"
+      trailer:       "blob_token | null"
+      desc:          string
+    example:
+      { id: inception, kind: movie, title: "Inception", originalTitle: "Inception",
+        alt: ["Kẻ Đánh Cắp Giấc Mơ"], cover: "r2:inception/poster.jpg", backdrop: "r2:inception/bg.jpg",
+        year: 2010, runtime: 148, status: completed, genres: [action, scifi], country: US, lang: en,
+        director: "Christopher Nolan", cast: ["Leonardo DiCaprio"], rating: { tmdb: 8.4, imdb: 8.8 },
+        trailer: "src:https://youtu.be/YoHD9XEInc0", desc: "..." }
+
+  PartsChunk:
+    path: /v1/title/{id}/parts/{chunk}.v{n}.json   # chunk mới nhất versioned; cũ immutable
+    mutability: immutable
+    shape: "EpisodeRef[]  (newest-first)"
+    EpisodeRef:
+      partId:  string
+      no:      string                # "1", "12", "SP1"
+      label:   "string | null"
+      date:    epoch_s
+      runtime: "int(phút) | null"
+
+  PartIndex:                        # INDEX payload — discriminated theo kind (CHỈ video)
+    path: /v1/part/{partId}.json
+    mutability: immutable
+    discriminator: kind
+    shared_fields:
+      subs:   "SubtitleTrack[]  (tuỳ chọn — phụ đề rời đa ngôn ngữ)"
+      audios: "AudioTrack[]     (tuỳ chọn — mô tả track thoại)"
+    SubtitleTrack: { lang: "BCP-47", label: string, blob: blob_token, format: "vtt | srt", default: "bool?" }
+    AudioTrack:    { lang: "BCP-47", label: string }
+    variants:
+      video-mp4:                    # phim: MP4 progressive, <video> seek bằng HTTP Range (qua proxy nếu gd/src)
+        fields: { partId: string, titleId: string, kind: video-mp4, blob: blob_token, dur: int_s, w: int, h: int }
+        example:
+          { partId: "inception:1", titleId: inception, kind: video-mp4, blob: "r2:inception/1080p.mp4",
+            dur: 8880, w: 1920, h: 1080,
+            subs: [ { lang: vi, label: "Tiếng Việt", blob: "r2:inception/vi.vtt", format: vtt, default: true } ] }
+      video-hls:                    # phim ABR: master playlist + segment immutable
+        fields: { partId: string, titleId: string, kind: video-hls, playlist: blob_token, dur: int_s, variants: "{h:int,bw:int}[]" }
+        example:
+          { partId: "got:1x01", titleId: got, kind: video-hls, playlist: "r2:got/1x01/master.m3u8", dur: 3600,
+            variants: [ { h: 1080, bw: 5000000 }, { h: 720, bw: 2800000 } ],
+            subs: [ { lang: en, label: English, blob: "r2:got/1x01/en.vtt", format: vtt } ] }
+
+  CatalogEntry:                     # card denormalized — dùng cho MỌI listing
+    note: "mang đủ facet (status, genres, year, rating, kind) để client LỌC tại chỗ, không fetch thêm"
+    fields:
+      id:     string
+      kind:   "movie | series"
+      title:  string
+      cover:  blob_token
+      year:   "int | null"
+      status: "upcoming | ongoing | completed | canceled"
+      genres: string[]
+      rating: "{ tmdb?, imdb? } | null"
+      alt:    "string[]  (tuỳ chọn — tên phụ cho search)"
+      latest: "{ partId, no, at }"   # tập mới nhất (card "Tập 12" / "HD")
+
+  FeedLatest:
+    path: /v1/feed/latest/{page}.json     # page 0 = pointer (SWR); còn lại immutable
+    mutability: "page0=pointer, else immutable"
+    shape: "CatalogEntry[]"
+
+  Popular:
+    path: /v1/feed/popular/{period}.json  # period: day|week|all
+    mutability: pointer
+    shape: "CatalogEntry[]"
+
+  Genre:
+    path: /v1/genre/{slug}/{page}.json
+    mutability: immutable
+    shape: "CatalogEntry[]"
+
+  Status:
+    path: /v1/status/{status}/{page}.json   # status: upcoming|ongoing|completed|canceled
+    mutability: immutable
+    shape: "CatalogEntry[]"
+
+  SearchHead:
+    path: /v1/search/head.json
+    mutability: pointer
+    fields: { ver: int }
+
+  SearchIndex:
+    path: /v1/search/index.v{N}.json
+    mutability: immutable
+    shape: "CatalogEntry[]  (có .alt để khớp tên phụ)"
+    note: "catalog nhỏ: client tải hết, lọc in-memory. Lớn: nozomi id-list / facet (xem query.scale)"
+
+# ── Proxy contract (xem spec/proxy.yaml cho chi tiết deploy) ─────────────────
+proxy:
+  endpoint: /p/<host>:<ref>            # vd /p/gd:1A2b...  hoặc  /p/src:https%3A%2F%2F...
+  must_support:
+    - "HTTP Range passthrough (Accept-Ranges, 206 Partial Content) — BẮT BUỘC cho <video> seek"
+    - "CORS: Access-Control-Allow-Origin + expose Accept-Ranges/Content-Range/Content-Length"
+    - "OPTIONS preflight (cho .vtt/track cross-origin)"
+    - "Cache: blob immutable -> cache cứng từng byte-range (range_object_cache)"
+    - "Giấu origin (không lộ Drive/B2 URL); chỉ GET/HEAD/OPTIONS"
+  resolve:
+    gd:  "fileId -> Google Drive download (xử lý confirm-token cho file lớn)"
+    src: "ref đã là URL tuyệt đối -> fetch thẳng (forward Range)"
+    r2:  "KHÔNG qua proxy — client ghép custom domain R2"
+    b2:  "KHÔNG qua proxy — client ghép custom domain B2"
+
+# ── Read flows ───────────────────────────────────────────────────────────────
+read_flows:
+  home:   "GET feed/latest/0 (+ feed/popular/day) → render card (đã đủ field)"
+  title:  "GET title/{id}/head → meta.v{rev} + parts/{chunk mới nhất}"
+  watch:  "GET part/{partId} → resolveBlob(blob) → <video src> (Range seek) | HLS player; gắn <track> sub"
+  search: "GET search/head → index.v{ver} (client-side filter theo tên/thể loại/năm/kind)"
+
+# ── Lọc & tìm kiếm (không server — precompute facet + client refine) ─────────
+query:
+  by_name:     "tải search/index.v{N} -> lọc substring/fuzzy in-memory (catalog nhỏ)"
+  by_genre:    "GET genre/{slug}/{page}"
+  by_status:   "GET status/{status}/{page} HOẶC refine client-side"
+  by_year:     "lọc client-side trên CatalogEntry.year (hoặc precompute /year/{y})"
+  combine_AND: "tải facet NHỎ NHẤT rồi lọc client-side trên .genres/.status/.year/.kind/.title"
+  sort:        "precompute biến thể (latest/popular/rating) hoặc sort client-side"
+  scale:       "catalog lớn: mỗi facet = nozomi id-list (sorted) -> client INTERSECT; resolve id -> CatalogEntry"
+
+# ── Write order (xem docs/ingestion.md) ──────────────────────────────────────
+write_order:
+  - "1. transcode/remux video (+ extract/convert sub .vtt) → PACK → upload host blob   (immutable)"
+  - "2. ghi /v1/part/{partId}.json (kèm subs[])                                         (immutable)"
+  - "3. ghi /v1/title/{id}/parts/{chunk}.v{n+1}.json                                    (immutable)"
+  - "4. bump /v1/title/{id}/head.json  (rev++, latestAt)                                (POINTER — GHI CUỐI)"
+  - "5. prepend /v1/feed/latest/0.json  (entry denormalized)"
+  - "6. mark facets dirty → rebuild genre/status/search.v{N+1} + bump search/head"
+  rule: "immutable TRƯỚC, pointer SAU; idempotent (hash-based)"

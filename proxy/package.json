@@ -1,0 +1,16 @@
+{
+  "name": "staticine-proxy",
+  "version": "1.0.0",
+  "description": "Edge video proxy (Range/CORS/HLS) for staticine — Cloudflare Worker & Pages Function",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20241106.0",
+    "typescript": "^5.6.0",
+    "wrangler": "^3.84.0"
+  }
+}

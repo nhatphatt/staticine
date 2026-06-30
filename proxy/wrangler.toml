@@ -1,0 +1,18 @@
+# staticine video proxy — Cloudflare Worker config
+# Deploy: cd proxy && npm i && npx wrangler deploy
+name = "staticine-proxy"
+main = "worker.ts"
+compatibility_date = "2024-11-01"
+
+# Route proxy: gắn vào custom domain dành cho proxy.
+# routes = [{ pattern = "px.example/*", zone_name = "example.com" }]
+
+# Bí mật (đặt bằng: npx wrangler secret put GD_API_KEY):
+#   GD_API_KEY     — (tuỳ chọn) Google API key cho resolver googleapis (Range ổn định hơn)
+# Biến thường (vars):
+[vars]
+# SRC_ALLOWLIST = "host1.example,host2.example"   # chống open-proxy với src:
+# ALLOW_ORIGIN  = "https://yoursite.example"      # mặc định "*"
+
+[observability]
+enabled = true

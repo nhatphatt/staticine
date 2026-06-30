@@ -1,0 +1,94 @@
+# staticine proxy spec — NGUỒN CHÂN LÝ cho lớp proxy edge (machine-readable)
+# Code mẫu chạy được: proxy/worker.ts (Worker) · proxy/functions/p/[[path]].ts (Pages Fn)
+# Triết lý: data đọc THẲNG R2; chỉ BYTE NẶNG ở host cần CORS/Range mới qua proxy.
+version: v1
+
+# ── Vì sao cần proxy (chỉ cho gd/src) ───────────────────────────────────────
+why:
+  - "Range seek: <video> tua phải có 206 Partial Content + Accept-Ranges; nhiều host (Drive) không tử tế"
+  - "CORS: <video crossorigin> + <track> phụ đề cross-origin cần Access-Control-Allow-Origin"
+  - "Raw/confirm: Google Drive chèn trang 'confirm download' cho file lớn -> proxy bóc token"
+  - "Giấu origin: client không thấy URL Drive/B2 gốc; chống hotlink/khoá host dễ"
+  - "Cache đồng nhất: 1 domain proxy -> Cloudflare cache từng byte-range (206->200) ổn định"
+not_proxied:
+  - "r2/b2 custom domain: đã có Range + CORS chuẩn + egress $0 -> phát THẲNG, KHÔNG qua proxy"
+  - "Mọi file DATA /v1/*.json: đọc thẳng R2/CDN, proxy KHÔNG đụng tới data path"
+
+# ── Hợp đồng endpoint ────────────────────────────────────────────────────────
+endpoint:
+  shape:  "/p/<host>:<ref>"
+  examples:
+    - "/p/gd:1A2b3C4d5E"                                  # Google Drive fileId
+    - "/p/src:https%3A%2F%2Fhost.example%2Fmovie%2F1.mp4" # URL nguồn ngoài (encode)
+  methods: [GET, HEAD, OPTIONS]            # khác -> 405
+  reject:
+    - "host r2|b2 -> 400 (phải phát thẳng, đừng tốn CPU proxy)"
+    - "ref rỗng / token sai cú pháp -> 400"
+    - "(tuỳ chọn) allowlist host cho src -> chặn SSRF/open-proxy"
+
+# ── Hành vi BẮT BUỘC ─────────────────────────────────────────────────────────
+behavior:
+  range:
+    forward_request_headers:  [Range, If-Range, If-None-Match, If-Modified-Since]
+    forward_response_headers: [Content-Range, Content-Length, Accept-Ranges, ETag, Last-Modified, Content-Type]
+    pass_through_status:      "206 nếu upstream trả 206; 200 nếu full; 304 nếu not-modified"
+    head: "HEAD -> forward, trả headers (Content-Length, Accept-Ranges) không body"
+  cors:
+    allow_origin:  "* (hoặc allowlist domain frontend)"
+    allow_methods: "GET, HEAD, OPTIONS"
+    allow_headers: "Range, If-Range, Content-Type"
+    expose:        "Accept-Ranges, Content-Range, Content-Length, Content-Type, ETag"
+    max_age:       86400
+    preflight:     "OPTIONS -> 204 + CORS headers (cho <track>/fetch cross-origin)"
+  cache:
+    blob_immutable: "Cache-Control: public, max-age=31536000, immutable"
+    range_object_cache: "bật ở Cloudflare -> cache từng byte-range của file lớn (206)"
+    cf_fetch: "dùng cf:{ cacheEverything:true, cacheTtl } khi proxy bằng Worker"
+    key: "cache theo (path + Range) — Cloudflare tự xử khi range_object_cache=on"
+  security:
+    methods_only: [GET, HEAD, OPTIONS]
+    hide_upstream: "không forward Server/upstream URL ra client"
+    ssrf_guard: "src: chặn IP nội bộ (10./127./169.254./192.168.) + (khuyến nghị) allowlist host"
+    size_guard: "(tuỳ chọn) từ chối nếu Content-Length > ngưỡng cho src lạ"
+
+# ── Resolver / host ──────────────────────────────────────────────────────────
+resolvers:
+  gd:
+    primary:  "https://drive.google.com/uc?export=download&id={fileId}"
+    confirm:  "file lớn -> Drive trả HTML 'virus scan' kèm confirm token -> request lại với &confirm={t} (& uuid nếu có)"
+    alt:      "https://www.googleapis.com/drive/v3/files/{fileId}?alt=media  (cần API key/SA; Range tốt hơn) — khuyến nghị PROD"
+    caveat:   "Drive quota/ban theo IP & ngày; bám cache CF cứng; coi là MVP. Nghiêm túc -> đẩy lên R2/B2."
+  src:
+    resolve:  "ref = URL tuyệt đối (đã percent-encode trong path) -> decode -> fetch forward Range"
+    guard:    "SSRF allowlist + chặn private IP"
+  r2: { proxied: false, note: "client ghép {R2_BASE}/{key}" }
+  b2: { proxied: false, note: "client ghép {B2_BASE}/{key}" }
+
+# ── HLS (video-hls) ──────────────────────────────────────────────────────────
+hls:
+  note: "playlist .m3u8 + segment .ts/.m4s đều là file tĩnh immutable"
+  recommend: "đặt HLS trên R2/B2 custom domain -> phát THẲNG, KHÔNG cần proxy (rẻ + nhanh nhất)"
+  if_proxied: "nếu playlist trỏ URI tương đối, segment đi cùng host -> proxy chỉ cần forward GET (ít Range); set CORS cho .m3u8 + .vtt"
+  rewrite: "tránh rewrite playlist nếu được; nếu buộc proxy gd, dùng URI tuyệt đối /p/gd:<seg> lúc INGEST (không rewrite lúc đọc)"
+
+# ── Deploy ───────────────────────────────────────────────────────────────────
+deploy:
+  worker:
+    file: proxy/worker.ts
+    config: proxy/wrangler.toml
+    route: "px.example/*  (hoặc example.com/p/*)"
+    free_tier: "100k req/ngày free; $5/tháng = 10M req"
+  pages_function:
+    file: proxy/functions/p/[[path]].ts
+    note: "deploy kèm site Astro trên Cloudflare Pages; route /p/* tự nhận"
+  env:
+    GD_API_KEY:    "(tuỳ chọn) Google API key cho resolver googleapis ổn định hơn"
+    SRC_ALLOWLIST: "(tuỳ chọn) CSV host cho phép với src: (chống open-proxy)"
+    ALLOW_ORIGIN:  "(tuỳ chọn) origin frontend; mặc định *"
+
+# ── Test (curl) ──────────────────────────────────────────────────────────────
+test:
+  range:    "curl -I -H 'Range: bytes=0-1023' https://px.example/p/gd:FILEID  -> 206 + Content-Range"
+  cors:     "curl -I -X OPTIONS https://px.example/p/gd:FILEID  -> 204 + Access-Control-Allow-Origin"
+  full:     "curl -s https://px.example/p/gd:FILEID -o out.mp4  -> file phát được"
+  reject:   "curl -I https://px.example/p/r2:key  -> 400 (phải phát thẳng)"
