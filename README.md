@@ -59,8 +59,9 @@ proxy/                          # edge video proxy (CHẠY ĐƯỢC)
   worker.ts · wrangler.toml     #   Cloudflare Worker
   functions/p/[[path]].ts       #   Cloudflare Pages Function
   package.json · tsconfig.json
-ingest/                         # crawl/transcode/sub/pack -> R2 + blob (Bun)  [TODO]
-.github/workflows/ingest.yml                                                   [TODO]
+ingest/                         # crawl/transcode/sub/pack -> R2 + blob (Bun)
+  src/ · fixtures/ · README.md   #   pipeline + 2 phim public-domain để chạy thử
+.github/workflows/ingest.yml    # cron ephemeral (ffmpeg + Bun)
 ```
 Frontend (Astro) = repo riêng, chỉ import `contract.ts` (vendor/submodule). Phụ thuộc một chiều.
 

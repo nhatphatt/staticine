@@ -1,0 +1,57 @@
+[
+  {
+    "id": "big-buck-bunny",
+    "meta": {
+      "kind": "movie",
+      "title": "Big Buck Bunny",
+      "originalTitle": "Big Buck Bunny",
+      "alt": ["Peach Open Movie"],
+      "cover": "src:https://upload.wikimedia.org/wikipedia/commons/c/c5/Big_buck_bunny_poster_big.jpg",
+      "year": 2008,
+      "runtime": 10,
+      "status": "completed",
+      "genres": ["Animation", "Comedy", "Short"],
+      "country": "NL",
+      "lang": "en",
+      "director": "Sacha Goedegebure",
+      "cast": [],
+      "rating": { "tmdb": 7.4 },
+      "desc": "Phim hoạt hình ngắn mã nguồn mở của Blender Foundation (public domain, dùng để test ingest)."
+    },
+    "episodes": [
+      {
+        "no": "1",
+        "label": "Full",
+        "video": { "type": "url", "url": "https://download.blender.org/peach/bigbuckbunny_movies/BigBuckBunny_320x180.mp4" }
+      }
+    ]
+  },
+  {
+    "id": "sintel",
+    "meta": {
+      "kind": "movie",
+      "title": "Sintel",
+      "alt": ["Durian Open Movie"],
+      "cover": "src:https://upload.wikimedia.org/wikipedia/commons/7/70/Sintel_poster.jpg",
+      "year": 2010,
+      "runtime": 15,
+      "status": "completed",
+      "genres": ["Animation", "Fantasy", "Short"],
+      "country": "NL",
+      "lang": "en",
+      "director": "Colin Levy",
+      "cast": [],
+      "rating": { "tmdb": 7.4 },
+      "desc": "Phim ngắn mã nguồn mở của Blender Foundation (test ingest + phụ đề)."
+    },
+    "episodes": [
+      {
+        "no": "1",
+        "video": { "type": "url", "url": "https://download.blender.org/durian/movies/Sintel.2010.720p.mkv" },
+        "subs": [
+          { "lang": "en", "label": "English", "url": "https://raw.githubusercontent.com/mozilla/vtt.js/master/docs/sample.vtt", "format": "vtt", "default": true }
+        ]
+      }
+    ]
+  }
+]

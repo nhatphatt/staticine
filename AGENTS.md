@@ -48,4 +48,4 @@ GitHub Actions cron ──ghi──► R2 (data + token) ───► Cloudflare
 - Proxy **chỉ** `gd`/`src`; `r2`/`b2` phát thẳng → endpoint trả 400 nếu nhận r2/b2.
 
 ## Trạng thái
-Pha 0 (spec + proxy code) xong. TODO: `ingest/`, `.github/workflows/ingest.yml`, frontend Astro (repo riêng, import `contract.ts`).
+Pha 0 (spec + proxy + ingest) xong: `proxy/` (Worker/Pages Fn), `ingest/` (Bun + ffmpeg) + `.github/workflows/ingest.yml`. TODO: frontend Astro (repo riêng, import `contract.ts`), crawler thật (kế thừa `Source`).

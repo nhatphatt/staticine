@@ -1,0 +1,51 @@
+# staticine — ingest cron (write path). Ephemeral, stateless: state sống trong R2.
+name: ingest
+
+on:
+  schedule:
+    - cron: "*/15 * * * *" # mỗi 15' (GH Actions trễ 5–15' là bình thường)
+  workflow_dispatch:
+    inputs:
+      hls:
+        description: "Xuất HLS ABR (1) thay vì MP4 (0)"
+        default: "0"
+      dry_run:
+        description: "Dry-run (1 = không ghi R2)"
+        default: "0"
+
+# 1 run / lúc -> chống race khi bump pointer head.json
+concurrency:
+  group: ingest
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330 # < 6h giới hạn GH Actions; transcode dài -> chia nhỏ source
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install deps
+        working-directory: ingest
+        run: bun install --frozen-lockfile || bun install
+
+      - name: Run ingest
+        working-directory: ingest
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_KEY: ${{ secrets.R2_KEY }} # scope: WRITE 1 bucket
+          R2_SECRET: ${{ secrets.R2_SECRET }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+          SOURCE: ${{ vars.SOURCE || 'fixture' }}
+          SOURCE_MANIFEST: ${{ vars.SOURCE_MANIFEST || './fixtures/titles.example.json' }}
+          INGEST_HLS: ${{ inputs.hls || '0' }}
+          DRY_RUN: ${{ inputs.dry_run || '0' }}
+        run: bun run ingest
